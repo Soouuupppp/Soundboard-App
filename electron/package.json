@@ -2,7 +2,7 @@
   "name": "soundboard-electron",
   "productName": "Soundboard",
   "private": true,
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Desktop wrapper for the Soundboard web app with OS-level global hotkeys.",
   "author": {
     "name": "Soouuupppp",
@@ -34,7 +34,7 @@
     "uiohook-napi": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^44.9.1",
+    "electron": "^44.13.3",
     "electron-builder": "^25.1.8"
   },
   "build": {
