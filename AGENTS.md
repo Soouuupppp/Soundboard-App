@@ -43,11 +43,9 @@ pnpm workspace (`pnpm-workspace.yaml`), package manager pinned to `pnpm@9.12.3`.
   workspaces.
 
 Versions across all four `package.json` files are kept in lockstep
-(currently **1.5.2**), plus the Stream Deck manifest's `"Version"` (`1.5.2.0`).
+(currently **1.5.3**), plus the Stream Deck manifest's `"Version"` (`1.5.3.0`).
 
-Current release: **1.5.2b** (docs + a small header fix). App/package versions remain
-**1.5.2** and the Stream Deck manifest remains **1.5.2.0**. Only the web app needs a
-rebuild (header layout, task 3); the desktop app, native helpers and Stream Deck plugin don't.
+Current release: **1.5.3** (Electron V8 security update). See the 1.5.3 task section.
 
 ## Stack
 
@@ -847,6 +845,14 @@ prototype `docs/soundboard-guide.html` (the real app's look on example data, wit
 auto-advancing walkthroughs and info items behind a `?` button; rebuilt by
 `docs/build-guide.mjs`), and a header fix so the navbar no longer overflows phones and
 tablets. Only the web app needs a rebuild.
+
+**1.5.3 shipped** (Electron V8 security update): the desktop app moved from Electron 44.9.3
+to **44.13.3** (range `^44.13.3`), the first 44.x release with the backported V8 fix for a
+`JSON.parse()` memory corruption bug (CVE-2026-143945), plus the Chromium, V8 and Node fixes
+in between. Dependency-only: no app-code, schema or CSP changes, and Node stays at 22.23.4 in
+the web image and CI. The source and packaged apps were checked against a local stack with no
+new console errors; Stream Deck keys, VRChat, VR controllers and the installer weren't tested
+before release (owner decision).
 
 ### Tasks — 1.3.1 (UX compaction + Quest support — ✅ shipped)
 
@@ -4605,6 +4611,88 @@ UI, deployment, workflow, lockfile, or version changes. No commit/push/publish.
 - [MDN modal dialog behavior](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/showModal)
   confirms that `showModal()` makes the rest of the document inert; the actionable
   walkthrough therefore uses a non-modal surface.
+
+### Tasks — 1.5.3 (Electron V8 security update)
+
+Version bumped to **1.5.3** across all four `package.json` + the Stream Deck manifest
+(`1.5.3.0`) + docs. A dependency-only security hotfix. Owner decisions below are
+**locked** (settled in `/prep-release`, 2026-12-18).
+
+**Background:** CVE-2026-143945 is a memory corruption bug in V8's `JSON.parse()`,
+triggered by malformed, deeply nested JSON. Catching the `SyntaxError` doesn't help.
+Electron bundles its own V8 and backported the fix (V8 commit `c00d450dc609`) to `44-x-y`
+in https://github.com/electron/electron/pull/56393. The v44.13.3 release tag points at that
+PR's merge commit, and 44.13.2 was cut before the merge. Our lockfile resolved Electron to
+44.9.3, which predates the fix. The PR and the release pages don't name the CVE, so that
+link comes from the owner's brief. The web app and CI run Node 22.23.4, which the CVE
+doesn't affect.
+
+**Cross-cutting locked decisions:**
+- **Electron only.** Stay on major 44. No Node change, no other dependency upgrades, no
+  refactor, no schema or CSP change.
+- **Ships before the Livepad + QoL + Unity release**, which was first prepped as 1.5.3 and
+  moves to **1.5.4** (local branch `ver/1.5.4`; its version strings and docs still say 1.5.3
+  and need renumbering, on top of this release, when that work resumes).
+- **Hardware testing isn't a release gate.** The owner tests Stream Deck, VRChat and VR
+  controllers on the released build. Task 3 lists what wasn't tested.
+- **No linting** (repo convention); typechecking only.
+- Commit, push, tag and publish only when the owner asks.
+
+1. **Electron → ^44.13.3** — set `electron` to `^44.13.3` in `electron/package.json` so a
+   vulnerable version can't be resolved, and update `pnpm-lock.yaml` with the pinned pnpm
+   9.12.3. Keep the lockfile diff to Electron and whatever it requires; if unrelated
+   packages move, find out why before continuing. Search for any other Electron version pin
+   (`electronVersion`, CI, scripts) and match it. *(Prep search: `electron/package.json` is
+   the only one outside the lockfile. The 1.4.4 entries in this file are history, leave them.)*
+   **Progress: ✅ Done** *(range `^44.13.3`, lockfile 44.9.3 → 44.13.3; the lockfile diff is
+   only Electron's specifier, version, integrity and two keys. A plain `pnpm install
+   --lockfile-only` also moved the `*`-ranged `@types/node` of a few `@types/*` packages from
+   22.19.19 to 24.1.0 and refreshed deprecation notices. That is pnpm re-resolving against
+   versions already in the lockfile, unrelated to Electron, so it was left out. The integrity
+   hash matches the npm registry and `pnpm install --frozen-lockfile` accepts the result. No
+   other pin exists.)*
+
+2. **Release-notes review, 44.9.3 → 44.13.3** — check for changes affecting what the app
+   uses: sandboxed windows with `contextIsolation`, audio capture, `electron-updater`, the
+   Stream Deck named pipe (`streamdeck-bridge.js`), VRChat OSC (`vrchat-osc.js`) and VR
+   controllers (`vr-controllers.js`). *(The 44.13.2 and 44.13.3 notes were empty on
+   2026-12-18, so read those two from their commits.)*
+   **Progress: ✅ Done** *(read every 44.x release note in the range, the titles of all 146
+   commits, and the commits behind the notes that were empty (44.13.1–44.13.3); the bundled
+   Node.js changelog (24.22.0 → 24.24.0) was searched for the modules the main process uses.
+   No breaking change found and no code change needed. Closest to us: an `AudioParam`
+   automation crash fix (we don't call those methods), asar header validation and path
+   handling (44.10.0, so the packaged build is the check that matters), and the eMudhra RSA
+   intermediates now blocked (44.11.2). Chromium stays on 152. The bulk Chromium/V8 security
+   backports were not reviewed one by one.)*
+
+3. **Verification** — done when:
+   - the lockfile has no Electron below 44.13.3;
+   - the installed binary reports ≥ 44.13.3 through `process.versions.electron` at runtime;
+   - `tsc --noEmit` is clean for `web/` and `streamdeck/`, plus any existing tests;
+   - the app launches and loads its page with no new errors in the main process or renderer
+     console;
+   - an **unpublished** local package build succeeds: run `bake`, `build:native` and
+     `build:streamdeck`, then `electron-builder --win --publish never`. **Never run
+     `release:win` locally**, it publishes.
+   Report what couldn't be tested.
+   **Progress: ✅ Done** *(lockfile's only Electron is 44.13.3; the binary reports Electron
+   44.13.3 / V8 15.2.124.45-electron.0 / Chromium 152.0.7977.169 / Node 24.24.0 at runtime;
+   `tsc --noEmit` clean for web and streamdeck; the repo has no tests. The source app and the
+   packaged (unpacked) app both load the dashboard from a local auth-off stack and exit
+   cleanly: the preload bridge is there, Node isn't exposed to the page, the audio engine and
+   a worklet run, and the installed Stream Deck plugin connects to the named pipe. The packaged
+   app's update check also works. No new console errors: React hydration error #418 appears
+   identically on 44.9.3, so it predates this release (seen with the existing local web image,
+   not rebuilt). `electron-builder --win --publish never` built the installer and portable exe.
+   Not tested: running the installer, an update from an installed 1.5.2, pressing Stream Deck
+   keys, VRChat, VR controllers, Discord login, real per-app recording.)*
+
+**Shipping (what triggers a release):** `.github/workflows/electron-release.yml` runs on a
+push to `master` that changes `electron/package.json`, or by manual dispatch. If `v<version>`
+isn't already a published release, it builds, creates a draft and **publishes it as latest
+automatically**, so merging this release's PR ships it. Existing installs stay on the old
+Electron until they update to that release.
 
 ## Conventions
 - Match the existing concise, comment-the-why style. The audio files in
